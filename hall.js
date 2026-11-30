@@ -1,4 +1,4 @@
-/* Matchday Hallenturnier v4.19.1 — local-first with optional MeinTurnierplan sync. */
+/* Matchday Hallenturnier v4.20 — local-first with QR/public-link MeinTurnierplan sync. */
 (()=>{'use strict';
 const KEY='matchday_hall_v3';
 const SYNC_ENDPOINT='https://axvcoxhjxdyvktqbjznp.supabase.co/functions/v1/meinturnierplan-sync';
@@ -94,7 +94,7 @@ function rankings(group){const teams=event().groups[group]||[];const rows=teams.
 function renderTables(){let html='';for(const g of ['A','B']){let rows=rankings(g);if(!rows.length)continue;html+=`<h3>Gruppe ${g}</h3><div class="scroll"><table class="table"><thead><tr><th>#</th><th>Team</th><th>Sp.</th><th>S</th><th>U</th><th>N</th><th>Tore</th><th>Diff.</th><th>Pkt.</th></tr></thead><tbody>${rows.map((r,i)=>`<tr class="${r.name===app.team?'ours':''}"><td>${i+1}</td><td>${escapeHTML(r.name)}</td><td>${r.p}</td><td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td>${r.gf}:${r.ga}</td><td class="num">${r.gd>0?'+':''}${r.gd}</td><td class="num"><strong>${r.pts}</strong></td></tr>`).join('')}</tbody></table></div>`;} $('tables').innerHTML=html||'<div class="muted">Noch keine Gruppen angelegt.</div>';}
 function matchMarkup(f){const isOurs=ourMatch(f);const result=scoreReady(f)?`${f.homeGoals}:${f.awayGoals}`:'– : –';return `<div class="matchline"><div class="match"><div class="name">${escapeHTML(f.home||'Offen')}<small>${escapeHTML(f.group==='A'||f.group==='B'?'Gruppe '+f.group:f.stage==='semi'?'Halbfinale':f.stage==='final'?'Finale':'Freies Spiel')}${f.time?' · '+escapeHTML(f.time):''}</small></div><div class="score">${result}</div><div class="name">${escapeHTML(f.away||'Offen')}<small>${escapeHTML(f.field)}</small></div></div><button class="btn" data-edit="${f.id}">${isOurs?'Live':'Ergebnis'}</button>${event().fixtures.some(x=>x.id===f.id)?`<button class="btn danger" data-fixture-delete="${f.id}" aria-label="Spiel ${escapeHTML(f.home)} gegen ${escapeHTML(f.away)} löschen">✕</button>`:''}</div>`;}
 function renderFixtures(){const fixtures=[...event().fixtures,...event().ko];$('fixtures').innerHTML=fixtures.length?fixtures.map(matchMarkup).join(''):'<p>Hier erscheinen Begegnungen nach dem Import oder nach Erstellen der Gruppenrunde.</p>';}
-function isMeinTurnierplanUrl(value){const u=validURL(value);return Boolean(u&&u.protocol==='https:'&&u.hostname==='www.meinturnierplan.de'&&/^\/c\/[a-z0-9]+\/[a-z0-9-]+\/?$/i.test(u.pathname));}
+function isMeinTurnierplanUrl(value){const u=validURL(value);return Boolean(u&&u.protocol==='https:'&&u.hostname==='www.meinturnierplan.de'&&/^\/c\/[a-z0-9]+(?:\/[a-z0-9-]+)?\/?$/i.test(u.pathname));}
 function normalizeTournamentId(value){
  const raw=clean(value);
  if(/^[a-z0-9]+$/i.test(raw))return raw;
@@ -110,10 +110,12 @@ function normalizeTournamentId(value){
 function renderSyncStatus(){
  const ev=event();
  const tid=normalizeTournamentId(ev.syncTournamentId||ev.url||'');
+ const publicLink=isMeinTurnierplanUrl(ev.url||'');
  if(tid&&!ev.syncTournamentId){ev.syncTournamentId=tid;save();}
  if($('syncTournamentId'))$('syncTournamentId').value=ev.syncTournamentId||tid||'';
- $('syncTournament').disabled=!tid;
- if(!tid){$('syncStatus').textContent='Noch keine echte MeinTurnierplan-Turnier-ID gespeichert.';return;}
+ $('syncTournament').disabled=!(tid||publicLink);
+ if(!tid&&publicLink){$('syncStatus').textContent='QR-/Public-Link hinterlegt · interne Turnier-ID wird beim ersten Sync automatisch ermittelt.';return;}
+ if(!tid){$('syncStatus').textContent='Noch keine MeinTurnierplan-ID oder QR-/Public-Link gespeichert.';return;}
  if(ev.lastSyncAt){const when=new Date(ev.lastSyncAt);$('syncStatus').textContent='ID '+tid+' · zuletzt synchronisiert '+when.toLocaleString('de-AT',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+(ev.lastSyncSummary?' · '+ev.lastSyncSummary:'');}
  else $('syncStatus').textContent='ID '+tid+' · bereit zur Synchronisierung.';
 }
@@ -130,14 +132,16 @@ function hasOfficialScore(remote){return Number.isInteger(remote?.homeGoals)&&Nu
 function isTimeAsScoreCorruption(local,remote){return !hasOfficialScore(remote)&&timeScoreSignatureMatch(local);}
 async function syncOnlineTournament(){
  const ev=event(),url=validURL(ev.url);
- const tournamentId=normalizeTournamentId(ev.syncTournamentId||ev.url||'');
- if(!tournamentId){await appAlert('Bitte einmal die echte MeinTurnierplan-Turnier-ID oder den PDF-Link speichern.','Live-Sync');return;}
+ let tournamentId=normalizeTournamentId(ev.syncTournamentId||ev.url||'');
+ const publicLink=isMeinTurnierplanUrl(ev.url||'');
+ if(!tournamentId&&!publicLink){await appAlert('Bitte einmal die echte MeinTurnierplan-ID, einen PDF-Link oder den QR-/Public-Link speichern.','Live-Sync');return;}
  const button=$('syncTournament'),oldText=button.textContent;button.disabled=true;button.textContent='↻ Synchronisiere …';$('syncStatus').textContent='MeinTurnierplan wird gelesen …';
  try{
   const response=await fetch(SYNC_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url:url?.href||'',tournamentId})});
   const data=await response.json().catch(()=>({}));
   if(!response.ok||!data?.ok)throw Error(data?.error||('HTTP '+response.status));
   if(!Array.isArray(data.fixtures)||!data.fixtures.length)throw Error('Keine Begegnungen auf der offiziellen Seite gefunden.');
+  if(data.tournamentId&&/^[a-z0-9]+$/i.test(String(data.tournamentId))){tournamentId=String(data.tournamentId);ev.syncTournamentId=tournamentId;}
 
   let added=0,updatedMeta=0,officialResults=0,repairedResults=repairCorruptedTimeScores(ev);const conflicts=[];
   for(const remote of data.fixtures){
@@ -454,7 +458,7 @@ function preview(parsed,source){
   return `<div class="import-group"><h3>Gruppe ${group} · ${teams.length} Teams</h3>${teams.map((team,i)=>`<div class="import-team-row"><input aria-label="Team ${i+1} in Gruppe ${group}" data-team-group="${group}" data-team-index="${i}" value="${escapeHTML(team)}" maxlength="90"/><button class="btn danger" type="button" data-remove-team="${group}:${i}" aria-label="${escapeHTML(team)} entfernen">✕</button></div>`).join('')}</div>`;
  }).join('');
  const meta=parsed.meta||{};
- const metaFields=[meta.title,meta.date?meta.date.split('-').reverse().join('.'):null,meta.duration?meta.duration+' Minuten':null,meta.team?'Team: '+meta.team:null,Array.isArray(meta.roster)&&meta.roster.length?'Kader: '+meta.roster.length:null].filter(Boolean);
+ const metaFields=[meta.title,meta.date?meta.date.split('-').reverse().join('.'):null,meta.duration?meta.duration+' Minuten':null,meta.team?'Team: '+meta.team:null,Array.isArray(meta.roster)&&meta.roster.length?'Kader: '+meta.roster.length:null,meta.liveUrl?'🔄 Live-Sync verknüpft':null].filter(Boolean);
  const metaHTML=(isPDF||isStructuredOCR)?`<div class="import-summary"><strong>${isPDF?'📄 Offizieller PDF-Spielplan erkannt':'📸 Strukturierter Screenshot erkannt'}</strong><div>${escapeHTML(metaFields.join(' · '))}</div><div>${parsed.groups.A.length} Teams in Gruppe A · ${parsed.groups.B.length} Teams in Gruppe B · ${count} Begegnungen</div><label class="import-metadata-option"><input id="importMetadata" type="checkbox" ${importMetaSelection?'checked':''}/> <span>${meta.team||Array.isArray(meta.roster)&&meta.roster.length?'Auch Turnierdaten, eigenes Team und Kader übernehmen':'Auch Turniername, Datum, Ort und Spielzeit aus '+(isPDF?'dem PDF':'dem Screenshot')+' übernehmen'}</span></label><p class="hint">Standardmäßig bleiben deine vorhandenen Turnierdaten unverändert. Aktiviere die Option nur, wenn die Quelle zum ausgewählten Turnier gehört.</p></div>`:'';
  const warnings=(meta.notes||[]).length?`<div class="import-warning">⚠️ ${escapeHTML(meta.notes.join(' · '))}. Bitte die fehlenden Spiele manuell ergänzen.</div>`:'';
  const matches=count?`<details class="import-fixtures"><summary>📋 Alle ${count} erkannten Begegnungen prüfen</summary><div class="import-fixture-list">${parsed.fixtures.map((f,i)=>`<div class="import-fixture"><span class="import-fixture-meta">#${f.sourceNo||i+1} · ${escapeHTML(f.time||'Zeit offen')} · ${escapeHTML(f.field||'Feld offen')} · Gr. ${escapeHTML(f.group||'–')}</span><span>${escapeHTML(f.home)} <b>–</b> ${escapeHTML(f.away)}</span></div>`).join('')}</div></details>`:'<p class="hint">0 Paarungen erkannt. Gruppenteams allein ergeben noch keinen offiziellen Spielplan.</p>';
@@ -503,6 +507,8 @@ async function applyImport(){
   if(Number.isInteger(pdfMeta.duration)&&pdfMeta.duration>=1&&pdfMeta.duration<=90){event().duration=pdfMeta.duration;event().seconds=pdfMeta.duration*60;}
   if(pdfMeta.team)app.team=clean(pdfMeta.team);
   if(Array.isArray(pdfMeta.roster)){const importedRoster=unique(pdfMeta.roster);if(importedRoster.length)app.roster=importedRoster;}
+  if(pdfMeta.liveUrl&&isMeinTurnierplanUrl(pdfMeta.liveUrl)){event().url=clean(pdfMeta.liveUrl);event().syncTournamentId='';}
+  if(pdfMeta.tournamentId&&/^[a-z0-9]+$/i.test(String(pdfMeta.tournamentId)))event().syncTournamentId=String(pdfMeta.tournamentId);
  }
  $('groupA').value=event().groups.A.join('\n');$('groupB').value=event().groups.B.join('\n');
  event().liveId=null;event().running=false;pendingImport=null;importMetaSelection=false;$('applyPreview').disabled=true;
