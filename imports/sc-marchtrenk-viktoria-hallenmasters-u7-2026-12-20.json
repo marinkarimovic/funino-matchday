@@ -1,0 +1,271 @@
+{
+  "groups": {
+    "A": [
+      "ASKÖ SV Viktoria Marchtrenk",
+      "Union Sipbachzell",
+      "SPG Offenhausen/Kematen 1",
+      "ASKÖ Leonding",
+      "Union Pucking 1"
+    ],
+    "B": [
+      "FC Blau Weiss Linz",
+      "SPG Offenhausen/Kematen 2",
+      "SC Marchtrenk",
+      "Union Weißkirchen",
+      "Union Pucking 2"
+    ]
+  },
+  "fixtures": [
+    {
+      "sourceNo": 1,
+      "group": "A",
+      "time": "08:00",
+      "field": "1",
+      "home": "ASKÖ SV Viktoria Marchtrenk",
+      "away": "Union Pucking 1"
+    },
+    {
+      "sourceNo": 2,
+      "group": "B",
+      "time": "08:11",
+      "field": "1",
+      "home": "FC Blau Weiss Linz",
+      "away": "Union Pucking 2"
+    },
+    {
+      "sourceNo": 3,
+      "group": "A",
+      "time": "08:22",
+      "field": "1",
+      "home": "Union Sipbachzell",
+      "away": "SPG Offenhausen/Kematen 1"
+    },
+    {
+      "sourceNo": 4,
+      "group": "B",
+      "time": "08:33",
+      "field": "1",
+      "home": "SPG Offenhausen/Kematen 2",
+      "away": "SC Marchtrenk"
+    },
+    {
+      "sourceNo": 5,
+      "group": "A",
+      "time": "08:44",
+      "field": "1",
+      "home": "ASKÖ Leonding",
+      "away": "ASKÖ SV Viktoria Marchtrenk"
+    },
+    {
+      "sourceNo": 6,
+      "group": "B",
+      "time": "08:55",
+      "field": "1",
+      "home": "Union Weißkirchen",
+      "away": "FC Blau Weiss Linz"
+    },
+    {
+      "sourceNo": 7,
+      "group": "A",
+      "time": "09:06",
+      "field": "1",
+      "home": "SPG Offenhausen/Kematen 1",
+      "away": "Union Pucking 1"
+    },
+    {
+      "sourceNo": 8,
+      "group": "B",
+      "time": "09:17",
+      "field": "1",
+      "home": "SC Marchtrenk",
+      "away": "Union Pucking 2"
+    },
+    {
+      "sourceNo": 9,
+      "group": "A",
+      "time": "09:28",
+      "field": "1",
+      "home": "ASKÖ Leonding",
+      "away": "Union Sipbachzell"
+    },
+    {
+      "sourceNo": 10,
+      "group": "B",
+      "time": "09:39",
+      "field": "1",
+      "home": "Union Weißkirchen",
+      "away": "SPG Offenhausen/Kematen 2"
+    },
+    {
+      "sourceNo": 11,
+      "group": "A",
+      "time": "09:50",
+      "field": "1",
+      "home": "SPG Offenhausen/Kematen 1",
+      "away": "ASKÖ SV Viktoria Marchtrenk"
+    },
+    {
+      "sourceNo": 12,
+      "group": "B",
+      "time": "10:01",
+      "field": "1",
+      "home": "SC Marchtrenk",
+      "away": "FC Blau Weiss Linz"
+    },
+    {
+      "sourceNo": 13,
+      "group": "A",
+      "time": "10:12",
+      "field": "1",
+      "home": "Union Pucking 1",
+      "away": "ASKÖ Leonding"
+    },
+    {
+      "sourceNo": 14,
+      "group": "B",
+      "time": "10:23",
+      "field": "1",
+      "home": "Union Pucking 2",
+      "away": "Union Weißkirchen"
+    },
+    {
+      "sourceNo": 15,
+      "group": "A",
+      "time": "10:34",
+      "field": "1",
+      "home": "ASKÖ SV Viktoria Marchtrenk",
+      "away": "Union Sipbachzell"
+    },
+    {
+      "sourceNo": 16,
+      "group": "B",
+      "time": "10:45",
+      "field": "1",
+      "home": "FC Blau Weiss Linz",
+      "away": "SPG Offenhausen/Kematen 2"
+    },
+    {
+      "sourceNo": 17,
+      "group": "A",
+      "time": "10:56",
+      "field": "1",
+      "home": "ASKÖ Leonding",
+      "away": "SPG Offenhausen/Kematen 1"
+    },
+    {
+      "sourceNo": 18,
+      "group": "B",
+      "time": "11:07",
+      "field": "1",
+      "home": "Union Weißkirchen",
+      "away": "SC Marchtrenk"
+    },
+    {
+      "sourceNo": 19,
+      "group": "A",
+      "time": "11:18",
+      "field": "1",
+      "home": "Union Sipbachzell",
+      "away": "Union Pucking 1"
+    },
+    {
+      "sourceNo": 20,
+      "group": "B",
+      "time": "11:29",
+      "field": "1",
+      "home": "SPG Offenhausen/Kematen 2",
+      "away": "Union Pucking 2"
+    }
+  ],
+  "meta": {
+    "title": "Viktoria Marchtrenk-Hallenmasters U7",
+    "date": "2026-12-20",
+    "venue": "Dreifachturnhalle Marchtrenk, Goethestraße 2, 4614 Marchtrenk",
+    "duration": 10,
+    "format": "6+1",
+    "team": "SC Marchtrenk",
+    "roster": [
+      "Marcelo",
+      "Leonardo",
+      "Samuel",
+      "Emilia",
+      "Uros",
+      "Emil",
+      "Anais",
+      "Karlo",
+      "Paul",
+      "Madih",
+      "Asaf",
+      "Theo"
+    ],
+    "squad": [
+      {
+        "number": 1,
+        "name": "Marcelo",
+        "position": "Tor"
+      },
+      {
+        "number": 13,
+        "name": "Leonardo",
+        "position": "Abwehr"
+      },
+      {
+        "number": 8,
+        "name": "Samuel",
+        "position": "Abwehr"
+      },
+      {
+        "number": 3,
+        "name": "Emilia",
+        "position": "Abwehr"
+      },
+      {
+        "number": 2,
+        "name": "Uros",
+        "position": "Abwehr"
+      },
+      {
+        "number": 7,
+        "name": "Emil",
+        "position": "Mittelfeld"
+      },
+      {
+        "number": 11,
+        "name": "Anais",
+        "position": "Mittelfeld"
+      },
+      {
+        "number": 6,
+        "name": "Karlo",
+        "position": "Mittelfeld"
+      },
+      {
+        "number": 4,
+        "name": "Paul",
+        "position": "Mittelfeld"
+      },
+      {
+        "number": 10,
+        "name": "Madih",
+        "position": "Angriff"
+      },
+      {
+        "number": 9,
+        "name": "Asaf",
+        "position": "Angriff"
+      },
+      {
+        "number": 5,
+        "name": "Theo",
+        "position": "Angriff"
+      }
+    ],
+    "meetingTime": "07:15",
+    "tournamentStart": "08:00",
+    "liveUrl": "https://www.meinturnierplan.de/c/d2i3acuy/",
+    "notes": [
+      "Vorrunde mit zwei 5er-Gruppen; jede Gruppe spielt eine vollständige Einfachrunde.",
+      "Finalrunde ist im vorliegenden Spielplan noch nicht konkret angesetzt und wird daher nicht vorab importiert."
+    ]
+  }
+}
