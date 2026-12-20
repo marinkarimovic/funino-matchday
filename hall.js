@@ -1,4 +1,4 @@
-/* Matchday Hallenturnier v4.20.2 — sorted repair imports and clearer fixture metadata. */
+/* Matchday Hallenturnier v4.21 — placement-round sync and seed resolution. */
 (()=>{'use strict';
 const KEY='matchday_hall_v3';
 const SYNC_ENDPOINT='https://axvcoxhjxdyvktqbjznp.supabase.co/functions/v1/meinturnierplan-sync';
@@ -49,7 +49,7 @@ function repairCorruptedTimeScores(ev){
 }
 migrateLegacy();
 let repairedOnStartup=0;
-for(const k of Object.keys(app.events)){const e=app.events[k];if(e&&typeof e==='object'){e.running=false;e.startedAt=null;repairedOnStartup+=repairCorruptedTimeScores(e);}}
+for(const k of Object.keys(app.events)){const e=app.events[k];if(e&&typeof e==='object'){e.running=false;e.startedAt=null;repairedOnStartup+=repairCorruptedTimeScores(e);repairedOnStartup+=repairPlacementFixtures(e);}}
 for(const e of Object.values(app.events||{})){if(e&&typeof e==='object'&&!e.syncTournamentId&&/\/c\/ad7xc9po\//i.test(String(e.url||'')))e.syncTournamentId='axy2scxq1t';}
 if(repairedOnStartup){try{localStorage.setItem(KEY,JSON.stringify(app));}catch{}}
 let event=()=>app.events[app.active]??(app.events[app.active]=freshEvent());
@@ -67,9 +67,9 @@ function closeSettings(){$('settingsSheet').classList.add('hidden');if($('import
 function match(home,away,group,stage='group',time='',field=''){return {id:uid(),home,away,group,stage,time,field,homeGoals:null,awayGoals:null,events:[],winner:'',completed:false};}
 function scoreReady(f){return Number.isInteger(f.homeGoals)&&Number.isInteger(f.awayGoals);}
 function getMatch(id){return [...event().fixtures,...event().ko].find(f=>f.id===id);}
-function teamKey(v){return clean(v).toLocaleLowerCase('de');}function ourMatch(f){return f&&(teamKey(f.home)===teamKey(app.team)||teamKey(f.away)===teamKey(app.team));}
-function scoreOwn(f){const ours=teamKey(f.home)===teamKey(app.team);return ours?f.homeGoals:f.awayGoals;}
-function scoreOpp(f){const ours=teamKey(f.home)===teamKey(app.team);return ours?f.awayGoals:f.homeGoals;}
+function teamKey(v){return clean(v).toLocaleLowerCase('de');}function ourMatch(f){if(!f)return false;const sides=fixtureSides(f);return teamKey(sides.home)===teamKey(app.team)||teamKey(sides.away)===teamKey(app.team);}
+function scoreOwn(f){const sides=fixtureSides(f),ours=teamKey(sides.home)===teamKey(app.team);return ours?f.homeGoals:f.awayGoals;}
+function scoreOpp(f){const sides=fixtureSides(f),ours=teamKey(sides.home)===teamKey(app.team);return ours?f.awayGoals:f.homeGoals;}
 function validURL(v){try{const u=new URL(v);return ['https:','http:'].includes(u.protocol)?u:null;}catch{return null;}}
 function download(name,content,type){const url=URL.createObjectURL(new Blob([content],{type}));const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 let dialogState=null;
@@ -90,17 +90,69 @@ async function deleteEvent(id){const e=app.tournaments.find(x=>x.id===id);if(!e)
 async function importPresetEvents(){const missing=schedule.filter(e=>!app.tournaments.some(t=>t.date===e.date&&t.title===e.title));if(!missing.length){await appAlert('Alle 13 Saisontermine sind bereits vorhanden.','Saisontermine');return;}if(!await appConfirm(missing.length+' Saisontermine ergänzen? Bestehende Turniere und Ergebnisse bleiben erhalten.','Saisontermine übernehmen','Übernehmen'))return;for(const x of missing){const id=uid();app.tournaments.push({...x,id,venue:''});app.events[id]=freshEvent();app.events[id].duration=app.duration;app.events[id].seconds=app.duration*60;}if(!app.active)app.active=app.tournaments[0].id;$('groupA').value=(event().groups.A||[]).join('\n');$('groupB').value=(event().groups.B||[]).join('\n');save();render();}
 function renderGuide(){$('statusTournament').textContent='✓ '+(app.tournaments.find(x=>x.id===app.active)?.title||'');$('statusRoster').textContent=app.team==='Unsere Kids'?'Teamname prüfen':'✓ '+app.team;$('statusFixtures').textContent=event().fixtures.length+' Begegnungen';const ready=[...event().fixtures,...event().ko].some(ourMatch);$('statusLive').textContent=ready?'✓ Bereit':'Spiel fehlt';document.querySelectorAll('.guide-step').forEach((el,i)=>el.classList.toggle('complete',i===0||i===1&&app.team!=='Unsere Kids'||i===2&&event().fixtures.length>0||i===3&&ready));}
 
+
+function seedReference(value){
+ const m=clean(value).match(/^(\d+)\.\s*Gruppe\s*([A-H])$/i);
+ return m?{rank:Number(m[1]),group:m[2].toUpperCase()}:null;
+}
+function placementLabelForRank(rank){
+ if(rank===1)return 'Finale';
+ return Number.isInteger(rank)&&rank>1?'Platz '+(rank*2-1)+'/'+(rank*2):'Platzierungsrunde';
+}
+function placementInfoFromFixture(f){
+ const refs=[seedReference(f?.home),seedReference(f?.away)].filter(Boolean);
+ const rank=Number(f?.placementRank)||refs[0]?.rank||0;
+ return {
+  stage:f?.stage==='final'||rank===1?'final':f?.stage==='placement'||refs.length?'placement':f?.stage||'group',
+  rank,
+  label:clean(f?.placementLabel)||placementLabelForRank(rank)
+ };
+}
+function groupIsComplete(group){
+ const teams=event().groups[group]||[],expected=teams.length*(teams.length-1)/2;
+ if(!expected)return false;
+ const games=event().fixtures.filter(f=>f.group===group&&f.stage==='group');
+ return games.length>=expected&&games.filter(scoreReady).length>=expected;
+}
+function resolvedSeedName(value){
+ const ref=seedReference(value);
+ if(!ref||!groupIsComplete(ref.group))return clean(value);
+ const rows=rankings(ref.group),idx=ref.rank-1,row=rows[idx];
+ if(!row)return clean(value);
+ const sameCore=(a,b)=>a&&b&&a.pts===b.pts&&a.gd===b.gd&&a.gf===b.gf;
+ if(sameCore(row,rows[idx-1])||sameCore(row,rows[idx+1]))return clean(value);
+ return row.name;
+}
+function fixtureSides(f){return {home:resolvedSeedName(f?.home),away:resolvedSeedName(f?.away)};}
+function fixtureStageLabel(f){
+ if(f?.group==='A'||f?.group==='B')return 'Gruppe '+f.group;
+ const info=placementInfoFromFixture(f);
+ if(info.stage==='final')return 'Finale';
+ if(info.stage==='placement')return info.label||'Platzierungsrunde';
+ if(f?.stage==='semi')return 'Halbfinale';
+ return 'Freies Spiel';
+}
+function repairPlacementFixtures(ev){
+ if(!ev||typeof ev!=='object')return 0;
+ let changed=0;
+ for(const f of ev.fixtures||[]){
+  const refs=[seedReference(f.home),seedReference(f.away)].filter(Boolean);
+  if(!refs.length)continue;
+  const rank=refs[0].rank,stage=rank===1?'final':'placement',label=placementLabelForRank(rank);
+  if(f.group||f.stage!==stage||f.placementRank!==rank||f.placementLabel!==label){
+   f.group='';f.stage=stage;f.placementRank=rank;f.placementLabel=label;changed++;
+  }
+ }
+ for(const g of ['A','B'])if(Array.isArray(ev.groups?.[g]))ev.groups[g]=ev.groups[g].filter(name=>!seedReference(name));
+ return changed;
+}
 function rankings(group){const teams=event().groups[group]||[];const rows=teams.map(name=>({name,p:0,w:0,d:0,l:0,gf:0,ga:0,gd:0,pts:0}));const map=new Map(rows.map(r=>[r.name,r]));event().fixtures.filter(f=>f.group===group&&f.stage==='group'&&scoreReady(f)).forEach(f=>{const h=map.get(f.home),a=map.get(f.away);if(!h||!a)return;h.p++;a.p++;h.gf+=f.homeGoals;h.ga+=f.awayGoals;a.gf+=f.awayGoals;a.ga+=f.homeGoals;if(f.homeGoals>f.awayGoals){h.w++;a.l++;h.pts+=3;}else if(f.homeGoals<f.awayGoals){a.w++;h.l++;a.pts+=3;}else {h.d++;a.d++;h.pts++;a.pts++;}});rows.forEach(x=>x.gd=x.gf-x.ga);return rows.sort((a,b)=>b.pts-a.pts||b.gd-a.gd||b.gf-a.gf||a.name.localeCompare(b.name,'de'));}
 function renderTables(){let html='';for(const g of ['A','B']){let rows=rankings(g);if(!rows.length)continue;html+=`<h3>Gruppe ${g}</h3><div class="scroll"><table class="table"><thead><tr><th>#</th><th>Team</th><th>Sp.</th><th>S</th><th>U</th><th>N</th><th>Tore</th><th>Diff.</th><th>Pkt.</th></tr></thead><tbody>${rows.map((r,i)=>`<tr class="${r.name===app.team?'ours':''}"><td>${i+1}</td><td>${escapeHTML(r.name)}</td><td>${r.p}</td><td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td>${r.gf}:${r.ga}</td><td class="num">${r.gd>0?'+':''}${r.gd}</td><td class="num"><strong>${r.pts}</strong></td></tr>`).join('')}</tbody></table></div>`;} $('tables').innerHTML=html||'<div class="muted">Noch keine Gruppen angelegt.</div>';}
 function matchMarkup(f){
- const isOurs=ourMatch(f);
+ const sides=fixtureSides(f),isOurs=ourMatch(f);
  const result=scoreReady(f)?(f.homeGoals+':'+f.awayGoals):'– : –';
- const meta=[
-  f.group==='A'||f.group==='B'?'Gruppe '+f.group:f.stage==='semi'?'Halbfinale':f.stage==='final'?'Finale':'Freies Spiel',
-  f.time||'',
-  f.field?'Platz '+f.field:''
- ].filter(Boolean).join(' · ');
- return '<div class="matchline"><div class="match"><div class="name">'+escapeHTML(f.home||'Offen')+'<small>'+escapeHTML(meta)+'</small></div><div class="score">'+result+'</div><div class="name">'+escapeHTML(f.away||'Offen')+'<small></small></div></div><button class="btn" data-edit="'+f.id+'">'+(isOurs?'Live':'Ergebnis')+'</button>'+(event().fixtures.some(x=>x.id===f.id)?'<button class="btn danger" data-fixture-delete="'+f.id+'" aria-label="Spiel '+escapeHTML(f.home)+' gegen '+escapeHTML(f.away)+' löschen">✕</button>':'')+'</div>';
+ const meta=[fixtureStageLabel(f),f.time||'',f.field?'Platz '+f.field:''].filter(Boolean).join(' · ');
+ return '<div class="matchline"><div class="match"><div class="name">'+escapeHTML(sides.home||'Offen')+'<small>'+escapeHTML(meta)+'</small></div><div class="score">'+result+'</div><div class="name">'+escapeHTML(sides.away||'Offen')+'<small></small></div></div><button class="btn" data-edit="'+f.id+'">'+(isOurs?'Live':'Ergebnis')+'</button>'+(event().fixtures.some(x=>x.id===f.id)?'<button class="btn danger" data-fixture-delete="'+f.id+'" aria-label="Spiel '+escapeHTML(sides.home)+' gegen '+escapeHTML(sides.away)+' löschen">✕</button>':'')+'</div>';
 }
 function fixtureSortValue(f){
  const n=Number(f?.sourceNo);
@@ -171,8 +223,12 @@ async function syncOnlineTournament(){
    if(!remote?.home||!remote?.away)continue;
    let local=findSyncFixture(remote);
    if(!local){
-    local=match(clean(remote.home),clean(remote.away),['A','B'].includes(remote.group)?remote.group:'A','group',clean(remote.time),clean(remote.field));
+    const remoteGroup=['A','B'].includes(remote.group)?remote.group:'';
+    const remoteStage=clean(remote.stage)||(remoteGroup?'group':'placement');
+    local=match(clean(remote.home),clean(remote.away),remoteGroup,remoteStage,clean(remote.time),clean(remote.field));
     if(Number.isInteger(Number(remote.sourceNo))&&Number(remote.sourceNo)>0)local.sourceNo=Number(remote.sourceNo);
+    if(Number.isInteger(Number(remote.placementRank))&&Number(remote.placementRank)>0)local.placementRank=Number(remote.placementRank);
+    if(remote.placementLabel)local.placementLabel=clean(remote.placementLabel);
     if(Number.isInteger(remote.homeGoals)&&Number.isInteger(remote.awayGoals)){local.homeGoals=remote.homeGoals;local.awayGoals=remote.awayGoals;local.completed=Boolean(remote.completed);officialResults++;}
     ev.fixtures.push(local);added++;continue;
    }
@@ -180,7 +236,12 @@ async function syncOnlineTournament(){
    if(Number.isInteger(Number(remote.sourceNo))&&Number(remote.sourceNo)>0)local.sourceNo=Number(remote.sourceNo);
    if(remote.time&&local.time!==remote.time){local.time=clean(remote.time);updatedMeta++;}
    if(remote.field&&local.field!==remote.field){local.field=clean(remote.field);updatedMeta++;}
-   if(['A','B'].includes(remote.group)&&local.group!==remote.group){local.group=remote.group;updatedMeta++;}
+   const remoteGroup=['A','B'].includes(remote.group)?remote.group:'';
+   const remoteStage=clean(remote.stage)||(remoteGroup?'group':local.stage||'placement');
+   if(local.group!==remoteGroup){local.group=remoteGroup;updatedMeta++;}
+   if(remoteStage&&local.stage!==remoteStage){local.stage=remoteStage;updatedMeta++;}
+   if(Number.isInteger(Number(remote.placementRank))&&Number(remote.placementRank)>0)local.placementRank=Number(remote.placementRank);
+   if(remote.placementLabel)local.placementLabel=clean(remote.placementLabel);
    local.home=clean(remote.home);local.away=clean(remote.away);
 
    if(isTimeAsScoreCorruption(local,remote)){local.homeGoals=null;local.awayGoals=null;local.completed=false;repairedResults++;}
@@ -191,8 +252,9 @@ async function syncOnlineTournament(){
    }
   }
 
-  if(Array.isArray(data.groups?.A)&&data.groups.A.length)ev.groups.A=unique(data.groups.A);
-  if(Array.isArray(data.groups?.B))ev.groups.B=unique(data.groups.B);
+  if(Array.isArray(data.groups?.A)&&data.groups.A.length)ev.groups.A=unique(data.groups.A.filter(x=>!seedReference(x)));
+  if(Array.isArray(data.groups?.B))ev.groups.B=unique(data.groups.B.filter(x=>!seedReference(x)));
+  repairPlacementFixtures(ev);
   $('groupA').value=(ev.groups.A||[]).join('\n');$('groupB').value=(ev.groups.B||[]).join('\n');
 
   let conflictApplied=0;
@@ -216,14 +278,14 @@ function syncFinal(){const ko=event().ko; if(ko.length!==3)return;const x=winner
 function renderKO(){syncFinal();const ko=event().ko;if(ko.length!==3){$('bracket').innerHTML='<p>Halbfinale noch nicht angelegt. Gruppenstände oder manuelle Team-Auswahl verwenden.</p>';return;}
 $('bracket').innerHTML=`<div><h3>Halbfinale</h3>${ko.slice(0,2).map((f,i)=>`<div class="slot"><small>HF ${i+1}</small><strong>${escapeHTML(f.home||'Offen')} ${scoreReady(f)?f.homeGoals:'–'} : ${scoreReady(f)?f.awayGoals:'–'} ${escapeHTML(f.away||'Offen')}</strong><small>${winner(f)?'Sieger: '+escapeHTML(winner(f)):'Sieger offen'}</small><button class="btn" style="margin-top:7px" data-edit="${f.id}">Ergebnis</button></div>`).join('')}</div><div><h3>Finale</h3><div class="slot"><small>Finale</small><strong>${escapeHTML(ko[2].home||'HF 1 Sieger')} ${scoreReady(ko[2])?ko[2].homeGoals:'–'} : ${scoreReady(ko[2])?ko[2].awayGoals:'–'} ${escapeHTML(ko[2].away||'HF 2 Sieger')}</strong><small>${winner(ko[2])?'🏆 '+escapeHTML(winner(ko[2])):'Noch offen'}</small><button class="btn" style="margin-top:7px" data-edit="${ko[2].id}" ${ko[2].home&&ko[2].away?'':'disabled'}>Ergebnis</button></div></div>`;}
 function liveSelect(){syncFinal();const options=[...sortedGroupFixtures(),...event().ko].filter(ourMatch).filter(f=>f.home&&f.away);let id=event().liveId;if(!options.some(f=>f.id===id)){id=options.find(f=>!f.completed&&!scoreReady(f))?.id||options.find(f=>!f.completed)?.id||options.at(-1)?.id||null;event().liveId=id;event().running=false;event().seconds=matchDuration()*60;}
-$('liveChoice').innerHTML=options.length?options.map(f=>`<option value="${f.id}">${escapeHTML(f.group?'Gruppe '+f.group:f.stage==='semi'?'Halbfinale':f.stage==='final'?'Finale':'Freies Spiel')} · ${escapeHTML(f.home)} – ${escapeHTML(f.away)} ${scoreReady(f)?'('+f.homeGoals+':'+f.awayGoals+')':''}</option>`).join(''):'<option value="">Noch kein Spiel mit eurem Team</option>';$('liveChoice').value=id||'';return getMatch(id);}
+$('liveChoice').innerHTML=options.length?options.map(f=>{const sides=fixtureSides(f);return `<option value="${f.id}">${escapeHTML(fixtureStageLabel(f))} · ${escapeHTML(sides.home)} – ${escapeHTML(sides.away)} ${scoreReady(f)?'('+f.homeGoals+':'+f.awayGoals+')':''}</option>`;}).join(''):'<option value="">Noch kein Spiel mit eurem Team</option>';$('liveChoice').value=id||'';return getMatch(id);}
 function renderLive(){const f=liveSelect();if(!f){$('quickStart').classList.remove('hidden');$('liveContent').innerHTML='';return;}$('quickStart').classList.add('hidden');
-let a=f.homeGoals??0,b=f.awayGoals??0;let oursHome=teamKey(f.home)===teamKey(app.team);const ourScore=oursHome?a:b,otherScore=oursHome?b:a;const opponent=oursHome?f.away:f.home;
-$('liveContent').innerHTML=`<div class="muted" style="text-align:center;margin-top:14px">${escapeHTML(f.group?'Gruppe '+f.group:f.stage==='semi'?'Halbfinale':f.stage==='final'?'Finale':'Freies Spiel')} ${escapeHTML(f.time?'· '+f.time:'')} ${escapeHTML(f.field?'· '+f.field:'')}</div><div class="hero"><div class="side"><small>UNSER TEAM</small><h3>${escapeHTML(app.team)}</h3><div class="digits">${ourScore}</div></div><div class="colon">:</div><div class="side"><small>GEGNER</small><h3>${escapeHTML(opponent)}</h3><div class="digits">${otherScore}</div></div></div><div class="goalbuttons"><button id="goalOurs">⚽ Tor für uns +</button><button id="goalOther">⚽ Gegentor +</button></div><div class="row"><button class="btn" id="undoGoal" ${!f.events.length?'disabled':''}>↶ Letztes Tor zurück</button><button class="btn" id="correctScore">✎ Ergebnis korrigieren</button>${event().fixtures.some(x=>x.id===f.id)?'<button class="btn danger" id="deleteLiveMatch">✕ Spiel löschen</button>':''}</div><div class="clock" id="hallClock">${formatClock(event().seconds)}</div><div class="row" style="justify-content:center"><button class="btn primary" id="hallStart">${event().running?'⏸ Pause':'▶ Start'}</button><button class="btn" id="hallTimerReset">↺ Timer</button><button class="btn" id="hallTimerPlus">+ 1 min</button></div><h3>⚽ Tore</h3><div class="stack">${f.events.length?f.events.map(g=>`<div class="muted">${g.side==='ours'?'🟢':'🔵'} ${escapeHTML(g.player)} · ${escapeHTML(g.time)}</div>`).join(''):'<p>Dieses Spiel hat noch keine erfassten Treffer.</p>'}</div><div class="row" style="margin-top:16px"><button class="btn primary" id="hallComplete">✓ Spiel abschließen</button></div><p class="hint">Nach der Spielzeit automatisch angezeigte Uhrzeit ist kein offizieller Schlusspfiff. Du kannst jedes Resultat später ändern.</p>`;
+const sides=fixtureSides(f);let a=f.homeGoals??0,b=f.awayGoals??0;let oursHome=teamKey(sides.home)===teamKey(app.team);const ourScore=oursHome?a:b,otherScore=oursHome?b:a;const opponent=oursHome?sides.away:sides.home;
+$('liveContent').innerHTML=`<div class="muted" style="text-align:center;margin-top:14px">${escapeHTML(fixtureStageLabel(f))} ${escapeHTML(f.time?'· '+f.time:'')} ${escapeHTML(f.field?'· Platz '+f.field:'')}</div><div class="hero"><div class="side"><small>UNSER TEAM</small><h3>${escapeHTML(app.team)}</h3><div class="digits">${ourScore}</div></div><div class="colon">:</div><div class="side"><small>GEGNER</small><h3>${escapeHTML(opponent)}</h3><div class="digits">${otherScore}</div></div></div><div class="goalbuttons"><button id="goalOurs">⚽ Tor für uns +</button><button id="goalOther">⚽ Gegentor +</button></div><div class="row"><button class="btn" id="undoGoal" ${!f.events.length?'disabled':''}>↶ Letztes Tor zurück</button><button class="btn" id="correctScore">✎ Ergebnis korrigieren</button>${event().fixtures.some(x=>x.id===f.id)?'<button class="btn danger" id="deleteLiveMatch">✕ Spiel löschen</button>':''}</div><div class="clock" id="hallClock">${formatClock(event().seconds)}</div><div class="row" style="justify-content:center"><button class="btn primary" id="hallStart">${event().running?'⏸ Pause':'▶ Start'}</button><button class="btn" id="hallTimerReset">↺ Timer</button><button class="btn" id="hallTimerPlus">+ 1 min</button></div><h3>⚽ Tore</h3><div class="stack">${f.events.length?f.events.map(g=>`<div class="muted">${g.side==='ours'?'🟢':'🔵'} ${escapeHTML(g.player)} · ${escapeHTML(g.time)}</div>`).join(''):'<p>Dieses Spiel hat noch keine erfassten Treffer.</p>'}</div><div class="row" style="margin-top:16px"><button class="btn primary" id="hallComplete">✓ Spiel abschließen</button></div><p class="hint">Nach der Spielzeit automatisch angezeigte Uhrzeit ist kein offizieller Schlusspfiff. Du kannst jedes Resultat später ändern.</p>`;
 $('goalOurs').onclick=async()=>{const players=unique(app.roster);const name=await chooseScorer(players);if(name===null)return;addGoal(f,'ours',name);};
 $('goalOther').onclick=()=>addGoal(f,'theirs','Gegner');$('undoGoal').onclick=()=>{const g=f.events.pop();if(!g)return;const home=(g.side==='ours')===oursHome;let key=home?'homeGoals':'awayGoals';f[key]=Math.max(0,(f[key]??0)-1);afterScore();};
 $('correctScore').onclick=()=>editScore(f.id);if($('deleteLiveMatch'))$('deleteLiveMatch').onclick=()=>deleteFixture(f.id);$('hallStart').onclick=()=>{tick();event().running=!event().running;lastTick=Date.now();save();renderLive();};$('hallTimerReset').onclick=()=>{event().running=false;event().seconds=matchDuration()*60;save();renderLive();};$('hallTimerPlus').onclick=()=>{event().seconds+=60;save();renderLive();};$('hallComplete').onclick=async()=>{tick();event().running=false;save();if(await appConfirm(`Spiel ${app.team} gegen ${opponent} mit ${ourScore}:${otherScore} abschließen?`,'Match abschließen','Abschließen')){f.homeGoals??=0;f.awayGoals??=0;f.completed=true;event().liveId=null;save();showTab('plan');}else renderLive();};}
-function addGoal(f,side,player){tick();let home=(side==='ours')===(teamKey(f.home)===teamKey(app.team));const key=home?'homeGoals':'awayGoals';f.homeGoals=(f.homeGoals??0)+(home?1:0);f.awayGoals=(f.awayGoals??0)+(home?0:1);f.events.push({side,player,time:formatClock(matchDuration()*60-event().seconds)});afterScore();}
+function addGoal(f,side,player){tick();const sides=fixtureSides(f);let home=(side==='ours')===(teamKey(sides.home)===teamKey(app.team));const key=home?'homeGoals':'awayGoals';f.homeGoals=(f.homeGoals??0)+(home?1:0);f.awayGoals=(f.awayGoals??0)+(home?0:1);f.events.push({side,player,time:formatClock(matchDuration()*60-event().seconds)});afterScore();}
 function afterScore(){syncFinal();save();render();}
 function tick(){const e=event();if(!e.running)return;const now=Date.now(),seconds=Math.floor((now-lastTick)/1000);if(seconds<=0)return;lastTick+=seconds*1000;e.seconds=Math.max(0,e.seconds-seconds);if(!e.seconds){e.running=false;if(navigator.vibrate)navigator.vibrate([150,100,150]);}const clock=$('hallClock');if(clock)clock.textContent=formatClock(e.seconds);save();}
 setInterval(tick,300);document.addEventListener('visibilitychange',()=>{if(!document.hidden)tick();});
