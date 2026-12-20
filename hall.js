@@ -1,4 +1,4 @@
-/* Matchday Hallenturnier v4.20.1 — safe merge repair imports and integrity checks. */
+/* Matchday Hallenturnier v4.20.2 — sorted repair imports and clearer fixture metadata. */
 (()=>{'use strict';
 const KEY='matchday_hall_v3';
 const SYNC_ENDPOINT='https://axvcoxhjxdyvktqbjznp.supabase.co/functions/v1/meinturnierplan-sync';
@@ -92,8 +92,31 @@ function renderGuide(){$('statusTournament').textContent='✓ '+(app.tournaments
 
 function rankings(group){const teams=event().groups[group]||[];const rows=teams.map(name=>({name,p:0,w:0,d:0,l:0,gf:0,ga:0,gd:0,pts:0}));const map=new Map(rows.map(r=>[r.name,r]));event().fixtures.filter(f=>f.group===group&&f.stage==='group'&&scoreReady(f)).forEach(f=>{const h=map.get(f.home),a=map.get(f.away);if(!h||!a)return;h.p++;a.p++;h.gf+=f.homeGoals;h.ga+=f.awayGoals;a.gf+=f.awayGoals;a.ga+=f.homeGoals;if(f.homeGoals>f.awayGoals){h.w++;a.l++;h.pts+=3;}else if(f.homeGoals<f.awayGoals){a.w++;h.l++;a.pts+=3;}else {h.d++;a.d++;h.pts++;a.pts++;}});rows.forEach(x=>x.gd=x.gf-x.ga);return rows.sort((a,b)=>b.pts-a.pts||b.gd-a.gd||b.gf-a.gf||a.name.localeCompare(b.name,'de'));}
 function renderTables(){let html='';for(const g of ['A','B']){let rows=rankings(g);if(!rows.length)continue;html+=`<h3>Gruppe ${g}</h3><div class="scroll"><table class="table"><thead><tr><th>#</th><th>Team</th><th>Sp.</th><th>S</th><th>U</th><th>N</th><th>Tore</th><th>Diff.</th><th>Pkt.</th></tr></thead><tbody>${rows.map((r,i)=>`<tr class="${r.name===app.team?'ours':''}"><td>${i+1}</td><td>${escapeHTML(r.name)}</td><td>${r.p}</td><td>${r.w}</td><td>${r.d}</td><td>${r.l}</td><td>${r.gf}:${r.ga}</td><td class="num">${r.gd>0?'+':''}${r.gd}</td><td class="num"><strong>${r.pts}</strong></td></tr>`).join('')}</tbody></table></div>`;} $('tables').innerHTML=html||'<div class="muted">Noch keine Gruppen angelegt.</div>';}
-function matchMarkup(f){const isOurs=ourMatch(f);const result=scoreReady(f)?`${f.homeGoals}:${f.awayGoals}`:'– : –';return `<div class="matchline"><div class="match"><div class="name">${escapeHTML(f.home||'Offen')}<small>${escapeHTML(f.group==='A'||f.group==='B'?'Gruppe '+f.group:f.stage==='semi'?'Halbfinale':f.stage==='final'?'Finale':'Freies Spiel')}${f.time?' · '+escapeHTML(f.time):''}</small></div><div class="score">${result}</div><div class="name">${escapeHTML(f.away||'Offen')}<small>${escapeHTML(f.field)}</small></div></div><button class="btn" data-edit="${f.id}">${isOurs?'Live':'Ergebnis'}</button>${event().fixtures.some(x=>x.id===f.id)?`<button class="btn danger" data-fixture-delete="${f.id}" aria-label="Spiel ${escapeHTML(f.home)} gegen ${escapeHTML(f.away)} löschen">✕</button>`:''}</div>`;}
-function renderFixtures(){const fixtures=[...event().fixtures,...event().ko];$('fixtures').innerHTML=fixtures.length?fixtures.map(matchMarkup).join(''):'<p>Hier erscheinen Begegnungen nach dem Import oder nach Erstellen der Gruppenrunde.</p>';}
+function matchMarkup(f){
+ const isOurs=ourMatch(f);
+ const result=scoreReady(f)?(f.homeGoals+':'+f.awayGoals):'– : –';
+ const meta=[
+  f.group==='A'||f.group==='B'?'Gruppe '+f.group:f.stage==='semi'?'Halbfinale':f.stage==='final'?'Finale':'Freies Spiel',
+  f.time||'',
+  f.field?'Platz '+f.field:''
+ ].filter(Boolean).join(' · ');
+ return '<div class="matchline"><div class="match"><div class="name">'+escapeHTML(f.home||'Offen')+'<small>'+escapeHTML(meta)+'</small></div><div class="score">'+result+'</div><div class="name">'+escapeHTML(f.away||'Offen')+'<small></small></div></div><button class="btn" data-edit="'+f.id+'">'+(isOurs?'Live':'Ergebnis')+'</button>'+(event().fixtures.some(x=>x.id===f.id)?'<button class="btn danger" data-fixture-delete="'+f.id+'" aria-label="Spiel '+escapeHTML(f.home)+' gegen '+escapeHTML(f.away)+' löschen">✕</button>':'')+'</div>';
+}
+function fixtureSortValue(f){
+ const n=Number(f?.sourceNo);
+ if(Number.isFinite(n)&&n>0)return [0,n,clean(f.time)];
+ const m=String(f?.time||'').match(/^(\d{1,2}):(\d{2})$/);
+ return [1,m?(Number(m[1])*60+Number(m[2])):9999,clean(f.time)];
+}
+function compareFixtures(a,b){
+ const x=fixtureSortValue(a),y=fixtureSortValue(b);
+ return x[0]-y[0]||x[1]-y[1]||String(x[2]).localeCompare(String(y[2]));
+}
+function sortedGroupFixtures(){return [...event().fixtures].sort(compareFixtures);}
+function renderFixtures(){
+ const fixtures=[...sortedGroupFixtures(),...event().ko];
+ $('fixtures').innerHTML=fixtures.length?fixtures.map(matchMarkup).join(''):'<p>Hier erscheinen Begegnungen nach dem Import oder nach Erstellen der Gruppenrunde.</p>';
+}
 function isMeinTurnierplanUrl(value){const u=validURL(value);return Boolean(u&&u.protocol==='https:'&&u.hostname==='www.meinturnierplan.de'&&/^\/c\/[a-z0-9]+(?:\/[a-z0-9-]+)?\/?$/i.test(u.pathname));}
 function normalizeTournamentId(value){
  const raw=clean(value);
@@ -192,7 +215,7 @@ function winner(f){if(!f||!scoreReady(f)||!f.home||!f.away)return '';if(f.homeGo
 function syncFinal(){const ko=event().ko; if(ko.length!==3)return;const x=winner(ko[0]),y=winner(ko[1]);const final=ko[2];if(final.home!==x||final.away!==y){final.home=x;final.away=y;final.homeGoals=null;final.awayGoals=null;final.events=[];final.winner='';if(event().liveId===final.id){event().running=false;event().liveId=null;}}}
 function renderKO(){syncFinal();const ko=event().ko;if(ko.length!==3){$('bracket').innerHTML='<p>Halbfinale noch nicht angelegt. Gruppenstände oder manuelle Team-Auswahl verwenden.</p>';return;}
 $('bracket').innerHTML=`<div><h3>Halbfinale</h3>${ko.slice(0,2).map((f,i)=>`<div class="slot"><small>HF ${i+1}</small><strong>${escapeHTML(f.home||'Offen')} ${scoreReady(f)?f.homeGoals:'–'} : ${scoreReady(f)?f.awayGoals:'–'} ${escapeHTML(f.away||'Offen')}</strong><small>${winner(f)?'Sieger: '+escapeHTML(winner(f)):'Sieger offen'}</small><button class="btn" style="margin-top:7px" data-edit="${f.id}">Ergebnis</button></div>`).join('')}</div><div><h3>Finale</h3><div class="slot"><small>Finale</small><strong>${escapeHTML(ko[2].home||'HF 1 Sieger')} ${scoreReady(ko[2])?ko[2].homeGoals:'–'} : ${scoreReady(ko[2])?ko[2].awayGoals:'–'} ${escapeHTML(ko[2].away||'HF 2 Sieger')}</strong><small>${winner(ko[2])?'🏆 '+escapeHTML(winner(ko[2])):'Noch offen'}</small><button class="btn" style="margin-top:7px" data-edit="${ko[2].id}" ${ko[2].home&&ko[2].away?'':'disabled'}>Ergebnis</button></div></div>`;}
-function liveSelect(){syncFinal();const options=[...event().fixtures,...event().ko].filter(ourMatch).filter(f=>f.home&&f.away);let id=event().liveId;if(!options.some(f=>f.id===id)){id=options.find(f=>!f.completed&&!scoreReady(f))?.id||options.find(f=>!f.completed)?.id||options.at(-1)?.id||null;event().liveId=id;event().running=false;event().seconds=matchDuration()*60;}
+function liveSelect(){syncFinal();const options=[...sortedGroupFixtures(),...event().ko].filter(ourMatch).filter(f=>f.home&&f.away);let id=event().liveId;if(!options.some(f=>f.id===id)){id=options.find(f=>!f.completed&&!scoreReady(f))?.id||options.find(f=>!f.completed)?.id||options.at(-1)?.id||null;event().liveId=id;event().running=false;event().seconds=matchDuration()*60;}
 $('liveChoice').innerHTML=options.length?options.map(f=>`<option value="${f.id}">${escapeHTML(f.group?'Gruppe '+f.group:f.stage==='semi'?'Halbfinale':f.stage==='final'?'Finale':'Freies Spiel')} · ${escapeHTML(f.home)} – ${escapeHTML(f.away)} ${scoreReady(f)?'('+f.homeGoals+':'+f.awayGoals+')':''}</option>`).join(''):'<option value="">Noch kein Spiel mit eurem Team</option>';$('liveChoice').value=id||'';return getMatch(id);}
 function renderLive(){const f=liveSelect();if(!f){$('quickStart').classList.remove('hidden');$('liveContent').innerHTML='';return;}$('quickStart').classList.add('hidden');
 let a=f.homeGoals??0,b=f.awayGoals??0;let oursHome=teamKey(f.home)===teamKey(app.team);const ourScore=oursHome?a:b,otherScore=oursHome?b:a;const opponent=oursHome?f.away:f.home;
@@ -501,7 +524,7 @@ function mergeImportedFixtures(target,incoming){
   }
   target.push(f);added++;
  }
- return {added,matched};
+ target.sort(compareFixtures);return {added,matched};
 }
 function importIntegrity(meta,ev){
  const expected=Number(meta?.expectedFixtures)||0,expectedOwn=Number(meta?.expectedOwnFixtures)||0;
