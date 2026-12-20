@@ -1,4 +1,4 @@
-/* Matchday Hallenturnier v4.20 — local-first with QR/public-link MeinTurnierplan sync. */
+/* Matchday Hallenturnier v4.20.1 — safe merge repair imports and integrity checks. */
 (()=>{'use strict';
 const KEY='matchday_hall_v3';
 const SYNC_ENDPOINT='https://axvcoxhjxdyvktqbjznp.supabase.co/functions/v1/meinturnierplan-sync';
@@ -485,6 +485,29 @@ async function updateImportTeam(e){
  if(affected.length)pendingImport.fixtures=pendingImport.fixtures.filter(f=>!affected.includes(f));
  preview(pendingImport,'Bearbeitete Vorschau');
 }
+async function importFixtureKey(f){return [Number(f?.sourceNo)||0,f?.group||'',clean(f?.time),teamKey(f?.home),teamKey(f?.away)].join('|');}
+function mergeImportedFixtures(target,incoming){
+ let added=0,matched=0;
+ for(const f of incoming||[]){
+  const byNo=Number(f.sourceNo)>0?target.find(x=>Number(x.sourceNo)===Number(f.sourceNo)):null;
+  const byKey=target.find(x=>importFixtureKey(x)===importFixtureKey(f));
+  const existing=byNo||byKey;
+  if(existing){
+   matched++;
+   if(f.time)existing.time=f.time;if(f.field)existing.field=f.field;if(f.group)existing.group=f.group;
+   if(f.home)existing.home=f.home;if(f.away)existing.away=f.away;
+   if(Number(f.sourceNo)>0)existing.sourceNo=Number(f.sourceNo);
+   continue;
+  }
+  target.push(f);added++;
+ }
+ return {added,matched};
+}
+function importIntegrity(meta,ev){
+ const expected=Number(meta?.expectedFixtures)||0,expectedOwn=Number(meta?.expectedOwnFixtures)||0;
+ const actual=ev.fixtures.length,actualOwn=ev.fixtures.filter(ourMatch).length;
+ return {expected,expectedOwn,actual,actualOwn,ok:(!expected||actual===expected)&&(!expectedOwn||actualOwn===expectedOwn)};
+}
 async function applyImport(){
  if(!pendingImport)return;
  pendingImport.groups={A:unique(pendingImport.groups.A||[]),B:unique(pendingImport.groups.B||[])};
@@ -493,9 +516,16 @@ async function applyImport(){
  if(new Set(rows.map(v=>v.toLocaleLowerCase('de'))).size!==rows.length){await appAlert('Teamnamen dürfen nicht doppelt oder in beiden Gruppen vorkommen.','Import prüfen');return;}
  const bad=(pendingImport.fixtures||[]).filter(f=>!pendingImport.groups[f.group]?.includes(f.home)||!pendingImport.groups[f.group]?.includes(f.away));
  if(bad.length){await appAlert(`${bad.length} Begegnungen enthalten Mannschaften, die nicht in der jeweiligen Gruppe stehen. Bitte die Vorschau kontrollieren.`,'Import prüfen');return;}
- if((event().fixtures.length||event().ko.length)&&!await appConfirm('Gruppen und Gruppenspielplan ersetzen? Vorhandene Gruppenergebnisse werden gelöscht, die Finalrunde bleibt bestehen.','Import übernehmen','Ersetzen'))return;
+ const mergeMode=Boolean(pendingImport.meta?.mergeFixtures);
+ if(!mergeMode&&(event().fixtures.length||event().ko.length)&&!await appConfirm('Gruppen und Gruppenspielplan ersetzen? Vorhandene Gruppenergebnisse werden gelöscht, die Finalrunde bleibt bestehen.','Import übernehmen','Ersetzen'))return;
  const pdfMeta=importMetaSelection&&['pdf-structured','ocr-structured'].includes(pendingImport.meta?.kind)?pendingImport.meta:null;
- event().groups={...pendingImport.groups};event().fixtures=pendingImport.fixtures;
+ let mergeResult=null;
+ if(mergeMode){
+  event().groups={A:unique([...(event().groups.A||[]),...pendingImport.groups.A]),B:unique([...(event().groups.B||[]),...pendingImport.groups.B])};
+  mergeResult=mergeImportedFixtures(event().fixtures,pendingImport.fixtures);
+ }else{
+  event().groups={...pendingImport.groups};event().fixtures=pendingImport.fixtures;
+ }
  if(pdfMeta){
   const selected=app.tournaments.find(t=>t.id===app.active);
   if(selected){
@@ -511,8 +541,15 @@ async function applyImport(){
   if(pdfMeta.tournamentId&&/^[a-z0-9]+$/i.test(String(pdfMeta.tournamentId)))event().syncTournamentId=String(pdfMeta.tournamentId);
  }
  $('groupA').value=event().groups.A.join('\n');$('groupB').value=event().groups.B.join('\n');
- event().liveId=null;event().running=false;pendingImport=null;importMetaSelection=false;$('applyPreview').disabled=true;
+ event().liveId=null;event().running=false;
+ const integrity=importIntegrity(pendingImport?.meta,event());
+ const mergedMessage=mergeResult?('Reparaturimport: '+mergeResult.added+' Begegnung(en) ergänzt, '+mergeResult.matched+' bereits vorhanden.'):'';
+ pendingImport=null;importMetaSelection=false;$('applyPreview').disabled=true;
  closeImportSheet();render();showTab(event().fixtures.length?'plan':'groups');
+ if(mergeResult||integrity.expected||integrity.expectedOwn){
+  const integrityText=(integrity.expected||integrity.expectedOwn)?(' Prüfung: '+integrity.actual+(integrity.expected?'/'+integrity.expected:'')+' Spiele, '+integrity.actualOwn+(integrity.expectedOwn?'/'+integrity.expectedOwn:'')+' mit '+app.team+'.'):'';
+  await appAlert((mergedMessage+integrityText).trim()+(integrity.ok?' ✅':' ⚠️ Bitte Spielplan kontrollieren.'),'Import geprüft');
+ }
 }
 async function recognize(){
  if(!pendingImage){$('ocrStatus').textContent='Bitte zuerst ein Bild auswählen.';return;}
