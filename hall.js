@@ -97,7 +97,7 @@ function seedReference(value){
 }
 function placementLabelForRank(rank){
  if(rank===1)return 'Finale';
- return Number.isInteger(rank)&&rank>1?'Platz '+(rank*2-1)+'/'+(rank*2):'Platzierungsrunde';
+ return Number.isInteger(rank)&&rank>1?'Spiel um '+(rank*2-1)+'. Platz':'Platzierungsrunde';
 }
 function placementInfoFromFixture(f){
  const refs=[seedReference(f?.home),seedReference(f?.away)].filter(Boolean);
