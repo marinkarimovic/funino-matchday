@@ -505,7 +505,8 @@ function mergeImportedFixtures(target,incoming){
 }
 function importIntegrity(meta,ev){
  const expected=Number(meta?.expectedFixtures)||0,expectedOwn=Number(meta?.expectedOwnFixtures)||0;
- const actual=ev.fixtures.length,actualOwn=ev.fixtures.filter(ourMatch).length;
+ const ownTeam=clean(meta?.team||app.team),actual=ev.fixtures.length;
+ const actualOwn=ev.fixtures.filter(f=>teamKey(f.home)===teamKey(ownTeam)||teamKey(f.away)===teamKey(ownTeam)).length;
  return {expected,expectedOwn,actual,actualOwn,ok:(!expected||actual===expected)&&(!expectedOwn||actualOwn===expectedOwn)};
 }
 async function applyImport(){
