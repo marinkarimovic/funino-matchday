@@ -1,4 +1,4 @@
-/* Matchday Hallenturnier v4.21.1 — stable live-side mapping and score repair. */
+/* Matchday Hallenturnier v4.21.2 — authoritative sync participant orientation. */
 (()=>{'use strict';
 const KEY='matchday_hall_v3';
 const SYNC_ENDPOINT='https://axvcoxhjxdyvktqbjznp.supabase.co/functions/v1/meinturnierplan-sync';
@@ -279,7 +279,16 @@ async function syncOnlineTournament(){
    if(remoteStage&&local.stage!==remoteStage){local.stage=remoteStage;updatedMeta++;}
    if(Number.isInteger(Number(remote.placementRank))&&Number(remote.placementRank)>0)local.placementRank=Number(remote.placementRank);
    if(remote.placementLabel)local.placementLabel=clean(remote.placementLabel);
-   local.home=clean(remote.home);local.away=clean(remote.away);
+   const remoteHome=clean(remote.home),remoteAway=clean(remote.away);
+   const participantOrderChanged=teamKey(local.home)!==teamKey(remoteHome)||teamKey(local.away)!==teamKey(remoteAway);
+   if(participantOrderChanged){
+    local.lockedHome='';local.lockedAway='';local.ourGoalSide='';
+   }
+   local.home=remoteHome;local.away=remoteAway;
+   if(participantOrderChanged&&Array.isArray(local.events)&&local.events.length){
+    lockLiveFixture(local);
+    if(repairTrackedScoreOrientation(local))repairedResults++;
+   }
 
    if(isTimeAsScoreCorruption(local,remote)){local.homeGoals=null;local.awayGoals=null;local.completed=false;repairedResults++;}
    if(hasOfficialScore(remote)){
